@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import {
   Finished,
+  FolderOpened,
   Grid,
   Link,
   List,
@@ -85,6 +86,25 @@ function pickBg(c: string | null) {
   if (c === null || c === undefined) return
   if (c) lastBg.value = c
   run('bgcolor', c)
+}
+
+/* ---------------- 图片 ---------------- */
+
+const imageOpen = ref(false)
+const imageUrl = ref('')
+
+/** 交给编辑器打开系统文件选择框（Electron 与浏览器同一套逻辑） */
+function pickLocalImage() {
+  imageOpen.value = false
+  run('image-local')
+}
+
+function confirmImageUrl() {
+  const u = imageUrl.value.trim()
+  if (!u) return
+  imageOpen.value = false
+  imageUrl.value = ''
+  run('image-url', u)
 }
 </script>
 
@@ -198,9 +218,38 @@ function pickBg(c: string | null) {
     <button class="tb-btn" title="链接 ⌘K" @click="run('link')">
       <el-icon :size="15"><Link /></el-icon>
     </button>
-    <button class="tb-btn" title="图片" @click="run('image')">
-      <el-icon :size="15"><Picture /></el-icon>
-    </button>
+    <el-popover
+      v-model:visible="imageOpen"
+      :width="272"
+      trigger="click"
+      placement="bottom-start"
+      popper-class="image-pop"
+    >
+      <template #reference>
+        <button class="tb-btn" title="插入图片">
+          <el-icon :size="15"><Picture /></el-icon>
+        </button>
+      </template>
+      <div class="image-panel">
+        <button class="image-pick" @click="pickLocalImage">
+          <el-icon :size="15"><FolderOpened /></el-icon>
+          <span>从本地选择图片</span>
+        </button>
+        <div class="image-url-row">
+          <el-input
+            v-model="imageUrl"
+            size="small"
+            placeholder="粘贴图片链接 https://…"
+            clearable
+            @keyup.enter="confirmImageUrl"
+          />
+          <el-button size="small" type="primary" :disabled="!imageUrl.trim()" @click="confirmImageUrl">
+            插入
+          </el-button>
+        </div>
+        <div class="image-tip">也可以直接把图片文件拖进编辑器</div>
+      </div>
+    </el-popover>
     <button class="tb-btn" title="表格" @click="run('table')">
       <el-icon :size="15"><Grid /></el-icon>
     </button>

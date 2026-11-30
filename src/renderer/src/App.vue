@@ -282,6 +282,21 @@ async function onBeforeUnload() {
   await vault.saveAll()
 }
 
+/**
+ * 兜底：把文件拖到编辑器以外的区域松开时阻止默认行为。
+ * 否则 Chromium 会把被拖入的文件当成导航目标，直接把整个应用顶掉变成打开该文件。
+ * 编辑器内部有自己的 drop 处理（插入图片），这里重复 preventDefault 无副作用。
+ */
+function guardFileDrop(e: DragEvent) {
+  if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return
+  e.preventDefault()
+  /* 编辑器内部自己把 dropEffect 设为 copy；其余区域显示「禁止」光标，避免误导 */
+  if (e.type === 'dragover') {
+    const target = e.target as HTMLElement | null
+    if (!target?.closest?.('.editor-wrap')) e.dataTransfer.dropEffect = 'none'
+  }
+}
+
 onMounted(async () => {
   settings.init()
   await vault.boot()
@@ -290,6 +305,8 @@ onMounted(async () => {
   window.addEventListener('click', closeCtx)
   window.addEventListener('keydown', onGlobalKeydown)
   window.addEventListener('beforeunload', onBeforeUnload)
+  window.addEventListener('dragover', guardFileDrop)
+  window.addEventListener('drop', guardFileDrop)
 
   if (window.api?.isElectron) {
     // 先挂监听，再告诉主进程「已就绪」——冷启动时系统投递的文件这时才会补发过来
@@ -303,6 +320,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('click', closeCtx)
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
+  window.removeEventListener('dragover', guardFileDrop)
+  window.removeEventListener('drop', guardFileDrop)
   offOpenFiles?.()
 })
 </script>

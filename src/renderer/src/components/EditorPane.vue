@@ -10,6 +10,7 @@ const vault = useVaultStore()
 const settings = useSettingsStore()
 
 const ta = ref<HTMLTextAreaElement | null>(null)
+const fileInput = ref<HTMLInputElement | null>(null)
 const emit = defineEmits<{ (e: 'scroll', ratio: number): void }>()
 
 const content = computed({
@@ -83,6 +84,12 @@ function handleCmd(name: string, value?: string) {
     case 'image':
       applyEdit(ops.insertImage)
       break
+    case 'image-local':
+      pickLocalImage()
+      break
+    case 'image-url':
+      insertImageUrl(value ?? '')
+      break
     case 'table':
       applyEdit((t, s, e) => ops.insertBlock(t, s, e, ops.TABLE_SNIPPET))
       break
@@ -112,7 +119,7 @@ function handleCmd(name: string, value?: string) {
   }
 }
 
-defineExpose({ handleCmd, scrollToRatio, focus: () => ta.value?.focus() })
+defineExpose({ handleCmd, scrollToRatio, focus: () => ta.value?.focus(), pickLocalImage })
 
 /* ---------------- 键盘快捷键 ---------------- */
 
@@ -200,7 +207,31 @@ function continueList(): boolean {
   return true
 }
 
-/* ---------------- 粘贴图片 ---------------- */
+/* ---------------- 插入图片 ---------------- */
+
+/** 单张图片体积上限：超过只提示不插入，避免 base64 走 IPC 时把内存顶爆 */
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|bmp|avif|ico)$/i
+
+/**
+ * 缓存最后一次光标位置。
+ * 拖拽、点工具栏、走系统文件对话框都会让 textarea 失焦，
+ * 此时再读 selectionStart 不一定还是用户离开时的位置。
+ */
+let lastCaret = 0
+
+function rememberCaret() {
+  const el = ta.value
+  if (el) lastCaret = el.selectionStart
+}
+
+/** 取「用户以为的光标」：有焦点用实时选区，否则用缓存的 */
+function caretPos(): number {
+  const el = ta.value
+  if (!el) return vault.content.length
+  if (document.activeElement === el) return el.selectionStart
+  return Math.min(lastCaret, vault.content.length)
+}
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -211,27 +242,162 @@ function fileToBase64(file: File): Promise<string> {
   })
 }
 
+function altFromFileName(file: File): string {
+  return file.name.replace(/\.[^.]+$/, '') || '图片'
+}
+
+/** 解析落盘扩展名：优先文件名，其次 MIME 子类型；`image/svg+xml` 这类要剥掉 `+xml` */
+function extOfFile(file: File): string {
+  const fromName = extOf(file.name)
+  if (fromName) return fromName
+  const sub = (file.type.split('/')[1] ?? '').split('+')[0].toLowerCase()
+  if (sub === 'jpeg') return 'jpg'
+  return /^[a-z0-9]{1,5}$/.test(sub) ? sub : 'png'
+}
+
+async function insertImageUrl(url: string) {
+  const u = url.trim()
+  if (!u) return
+  const pos = caretPos()
+  const alt = u.split(/[?#]/)[0].split('/').pop()?.replace(/\.[^.]+$/, '') || '图片'
+  const res = ops.insertImageAt(vault.content, pos, alt, u)
+  const el = ta.value
+  const prevTop = el?.scrollTop ?? 0
+  vault.setContent(res.text)
+  lastCaret = res.selEnd
+  nextTick(() => {
+    if (!el) return
+    el.setSelectionRange(res.selEnd, res.selEnd)
+    el.focus()
+    el.scrollTop = prevTop
+  })
+}
+
+/**
+ * 把本地图片文件落盘并插入当前文档。
+ *
+ * 图片一律复制进文档库（工作区 assets/ 或外部文档旁的 `<文件名>.assets/`），
+ * Markdown 里写相对路径 —— 这样文档换机器、发给别人都不会丢图。
+ * 粘贴、选择本地文件、拖拽三条路径最终都走这里。
+ */
+async function insertLocalImages(files: FileList | File[] | null): Promise<void> {
+  const list = Array.from(files ?? [])
+  if (!list.length) return
+
+  let pos = caretPos()
+  let inserted = 0
+  let skipped = 0
+
+  for (const file of list) {
+    const imageish = file.type.startsWith('image/') || IMAGE_EXT_RE.test(file.name)
+    if (!imageish) {
+      ElMessage.warning(`已跳过非图片文件：${file.name || '未命名'}`)
+      skipped++
+      continue
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      ElMessage.warning(`${file.name || '该图片'} 超过 20MB，已跳过`)
+      skipped++
+      continue
+    }
+    try {
+      const base64 = await fileToBase64(file)
+      const rel = await vault.saveImage(base64, extOfFile(file))
+      /* 一次插入多张时，第 2 张起先补一个换行，否则 img 语法连在一起会并排挤在同一行 */
+      if (inserted > 0) {
+        const t = vault.content
+        vault.setContent(t.slice(0, pos) + '\n' + t.slice(pos))
+        pos += 1
+      }
+      const res = ops.insertImageAt(vault.content, pos, altFromFileName(file), rel)
+      vault.setContent(res.text)
+      pos = res.selEnd
+      inserted++
+    } catch (err: any) {
+      ElMessage.error(`图片保存失败：${err?.message ?? err}`)
+      skipped++
+    }
+  }
+
+  if (!inserted) return
+
+  lastCaret = pos
+  const el = ta.value
+  nextTick(() => {
+    if (!el) return
+    el.setSelectionRange(pos, pos)
+    el.focus()
+  })
+  ElMessage.success(
+    inserted > 1 ? `${inserted} 张图片已保存到文档库` : '图片已保存到文档库'
+  )
+  if (skipped) ElMessage.info(`另有 ${skipped} 张未能插入`)
+}
+
+/* 工具栏「从本地选择」→ 系统文件选择框（Electron 与浏览器行为一致） */
+function pickLocalImage() {
+  rememberCaret()
+  fileInput.value?.click()
+}
+
+function onFilePicked(e: Event) {
+  const input = e.target as HTMLInputElement
+  const files = input.files
+  // insertLocalImages 开头就同步把 FileList 转成数组，这里可以立刻清空以便重复选同一张
+  void insertLocalImages(files)
+  input.value = ''
+}
+
+/* ---------------- 拖拽插入 ---------------- */
+
+const dropActive = ref(false)
+let dragDepth = 0
+
+function isFileDrag(e: DragEvent): boolean {
+  const types = e.dataTransfer?.types
+  return !!types && Array.from(types).includes('Files')
+}
+
+function onDragEnter(e: DragEvent) {
+  if (!isFileDrag(e)) return
+  e.preventDefault()
+  dragDepth++
+  dropActive.value = true
+}
+
+function onDragOver(e: DragEvent) {
+  if (!isFileDrag(e)) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+}
+
+function onDragLeave(e: DragEvent) {
+  if (!isFileDrag(e)) return
+  e.preventDefault()
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) dropActive.value = false
+}
+
+function onDrop(e: DragEvent) {
+  if (!isFileDrag(e)) return
+  /* 必须阻止默认行为：否则 Chromium 会把被拖入的文件当作导航目标直接打开 */
+  e.preventDefault()
+  dragDepth = 0
+  dropActive.value = false
+  rememberCaret()
+  void insertLocalImages(e.dataTransfer?.files ?? null)
+}
+
+/* ---------------- 粘贴图片 ---------------- */
+
 async function onPaste(e: ClipboardEvent) {
   const items = Array.from(e.clipboardData?.items ?? []).filter((i) => i.type.startsWith('image/'))
   if (!items.length) return
   e.preventDefault()
-  for (const item of items) {
-    const file = item.getAsFile()
-    if (!file) continue
-    try {
-      const base64 = await fileToBase64(file)
-      const ext = extOf(file.name) || (file.type.split('/')[1] ?? 'png')
-      const rel = await vault.saveImage(base64, ext)
-      const el = ta.value!
-      const pos = el.selectionStart
-      const snippet = `![图片](${rel})`
-      vault.setContent(vault.content.slice(0, pos) + snippet + vault.content.slice(el.selectionEnd))
-      nextTick(() => el.setSelectionRange(pos + snippet.length, pos + snippet.length))
-      ElMessage.success('图片已保存到文档库')
-    } catch (err: any) {
-      ElMessage.error(`图片保存失败：${err?.message ?? err}`)
-    }
-  }
+  const files = items
+    .map((i) => i.getAsFile())
+    .filter((f): f is File => !!f)
+  await insertLocalImages(files)
 }
 
 /* ---------------- 滚动同步 ---------------- */
@@ -307,7 +473,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="editor-wrap">
+  <div
+    class="editor-wrap"
+    :class="{ 'drop-active': dropActive }"
+    @dragenter="onDragEnter"
+    @dragover="onDragOver"
+    @dragleave="onDragLeave"
+    @drop="onDrop"
+  >
     <textarea
       ref="ta"
       v-model="content"
@@ -316,8 +489,21 @@ onMounted(() => {
       spellcheck="false"
       placeholder="开始书写 Markdown…&#10;&#10;支持 GFM、数学公式（$…$）、Mermaid 图表、代码高亮"
       @keydown="onKeydown"
+      @keyup="rememberCaret"
+      @click="rememberCaret"
+      @mouseup="rememberCaret"
+      @select="rememberCaret"
+      @blur="rememberCaret"
       @paste="onPaste"
       @scroll="onScroll"
+    />
+    <input
+      ref="fileInput"
+      class="image-file-input"
+      type="file"
+      accept="image/*"
+      multiple
+      @change="onFilePicked"
     />
   </div>
 </template>

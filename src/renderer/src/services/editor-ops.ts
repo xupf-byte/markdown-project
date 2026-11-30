@@ -285,7 +285,7 @@ export function insertLink(text: string, start: number, end: number): EditResult
   }
 }
 
-/** 插入图片 */
+/** 插入图片（占位形式，地址留空待用户填写） */
 export function insertImage(text: string, start: number, end: number): EditResult {
   const sel = text.slice(start, end) || '图片描述'
   const snippet = `![${sel}](图片地址)`
@@ -294,6 +294,30 @@ export function insertImage(text: string, start: number, end: number): EditResul
     text: text.slice(0, start) + snippet + text.slice(end),
     selStart: urlStart,
     selEnd: urlStart + 4
+  }
+}
+
+/**
+ * 在指定位置插入一张地址已知的图片（本地文件落盘后的相对路径、或用户填的链接）。
+ *
+ * 选区有内容时用它当 alt 文本，否则用传入的 alt（一般是文件名）。
+ * 地址含空格或括号时用 CommonMark 的尖括号形式 `<…>` 包裹，
+ * 否则 `![a](my img.png)` 会被解析成断链。
+ */
+export function insertImageAt(
+  text: string,
+  pos: number,
+  alt: string,
+  url: string
+): EditResult {
+  const start = Math.max(0, Math.min(pos, text.length))
+  const label = (alt || '图片').replace(/[[\]]/g, '')
+  const target = /[\s()]/.test(url) ? `<${url}>` : url
+  const snippet = `![${label}](${target})`
+  return {
+    text: text.slice(0, start) + snippet + text.slice(start),
+    selStart: start + snippet.length,
+    selEnd: start + snippet.length
   }
 }
 
