@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import {
   Finished,
   FolderOpened,
@@ -106,6 +106,62 @@ function confirmImageUrl() {
   imageUrl.value = ''
   run('image-url', u)
 }
+
+/* ---------------- 表格网格选择 ---------------- */
+
+/** 网格尺寸上限（照截图 10×10） */
+const TABLE_GRID = 10
+/** 自定义尺寸上下限，防误操作 */
+const TABLE_MIN = 1
+const TABLE_MAX = 50
+
+const tableOpen = ref(false)
+/** 当前悬停的行/列（1 起始，0 表示未悬停） */
+const hoverRow = ref(0)
+const hoverCol = ref(0)
+/** 顶部读数：行 × 列，未悬停时显示 1 × 1 */
+const tableReadout = ref('1 × 1')
+
+const customOpen = ref(false)
+const customRows = ref(2)
+const customCols = ref(3)
+
+function onCellEnter(r: number, c: number) {
+  hoverRow.value = r
+  hoverCol.value = c
+  tableReadout.value = `${r} × ${c}`
+}
+
+function resetHover() {
+  hoverRow.value = 0
+  hoverCol.value = 0
+  tableReadout.value = '1 × 1'
+}
+
+function pickTable(r: number, c: number) {
+  tableOpen.value = false
+  run('table', `${r}x${c}`)
+}
+
+function clampSize(v: number | null | undefined): number {
+  const n = Math.round(Number(v))
+  if (!Number.isFinite(n) || n < TABLE_MIN) return TABLE_MIN
+  return Math.min(TABLE_MAX, n)
+}
+
+function confirmCustomTable() {
+  const r = clampSize(customRows.value)
+  const c = clampSize(customCols.value)
+  customRows.value = r
+  customCols.value = c
+  tableOpen.value = false
+  run('table', `${r}x${c}`)
+}
+
+// 浮层收起后复位悬停高亮，下次打开从干净状态开始
+watch(tableOpen, (v) => {
+  if (!v) resetHover()
+})
 </script>
 
 <template>
@@ -250,9 +306,68 @@ function confirmImageUrl() {
         <div class="image-tip">也可以直接把图片文件拖进编辑器</div>
       </div>
     </el-popover>
-    <button class="tb-btn" title="表格" @click="run('table')">
-      <el-icon :size="15"><Grid /></el-icon>
-    </button>
+    <el-popover
+      v-model:visible="tableOpen"
+      :width="296"
+      trigger="hover"
+      placement="bottom-start"
+      :show-after="120"
+      :hide-after="180"
+      popper-class="table-pop"
+    >
+      <template #reference>
+        <button class="tb-btn" title="表格">
+          <el-icon :size="15"><Grid /></el-icon>
+        </button>
+      </template>
+      <div class="table-panel">
+        <div class="table-readout">{{ tableReadout }}</div>
+        <div class="table-grid" @mouseleave="resetHover">
+          <template v-for="r in TABLE_GRID" :key="r">
+            <button
+              v-for="c in TABLE_GRID"
+              :key="`${r}-${c}`"
+              type="button"
+              class="table-cell"
+              :class="{ 'is-active': r <= hoverRow && c <= hoverCol }"
+              :aria-label="`${r} 行 ${c} 列`"
+              @mouseenter="onCellEnter(r, c)"
+              @click="pickTable(r, c)"
+            />
+          </template>
+        </div>
+        <div class="table-custom" @keyup.enter="confirmCustomTable">
+          <button
+            v-if="!customOpen"
+            type="button"
+            class="table-custom-toggle"
+            @click="customOpen = true"
+          >
+            自定义尺寸…
+          </button>
+          <div v-else class="table-custom-row">
+            <el-input-number
+              v-model="customRows"
+              size="small"
+              :min="TABLE_MIN"
+              :max="TABLE_MAX"
+              :controls="false"
+              aria-label="行数"
+            />
+            <span class="table-custom-x">×</span>
+            <el-input-number
+              v-model="customCols"
+              size="small"
+              :min="TABLE_MIN"
+              :max="TABLE_MAX"
+              :controls="false"
+              aria-label="列数"
+            />
+            <el-button size="small" type="primary" @click="confirmCustomTable">插入</el-button>
+          </div>
+        </div>
+      </div>
+    </el-popover>
     <button class="tb-btn" title="代码块（``` 围栏）" @click="run('codefence')">
       <span style="font-family: var(--mono); font-size: 11px">&lt;/&gt;</span>
     </button>

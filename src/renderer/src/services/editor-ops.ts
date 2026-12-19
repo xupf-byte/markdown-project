@@ -325,6 +325,20 @@ export const TABLE_SNIPPET = `| 列 1 | 列 2 | 列 3 |
 | --- | --- | --- |
 | 内容 | 内容 | 内容 |`
 
+/**
+ * 按行列生成空白 GFM 表格。
+ * `rows` 为内容行数，另自动附带 1 行表头；`cols` 为列数。
+ * 单元格全部留空（每格两侧各保留一个空格，保证 marked 正常解析）。
+ */
+export function buildTable(rows: number, cols: number): string {
+  const r = Math.max(1, Math.floor(rows))
+  const c = Math.max(1, Math.floor(cols))
+  const emptyRow = '|' + '  |'.repeat(c)
+  const divider = '|' + ' --- |'.repeat(c)
+  const contentRows = Array.from({ length: r }, () => emptyRow)
+  return [emptyRow, divider, ...contentRows].join('\n')
+}
+
 export const MATH_SNIPPET = `$$
 E = mc^2
 $$`

@@ -91,7 +91,14 @@ function handleCmd(name: string, value?: string) {
       insertImageUrl(value ?? '')
       break
     case 'table':
-      applyEdit((t, s, e) => ops.insertBlock(t, s, e, ops.TABLE_SNIPPET))
+      applyEdit((t, s, e) => {
+        const m = /^(\d+)\s*x\s*(\d+)$/i.exec((value ?? '').trim())
+        // 未传尺寸时回退：1 行内容 × 3 列
+        const rows = m ? Number(m[1]) : 1
+        const cols = m ? Number(m[2]) : 3
+        // [2, 2]：光标落在第一行第一个表头单元格内（`| ` 之后），可直接输入
+        return ops.insertBlock(t, s, e, ops.buildTable(rows, cols), [2, 2])
+      })
       break
     case 'math':
       applyEdit((t, s, e) => ops.insertBlock(t, s, e, ops.MATH_SNIPPET))

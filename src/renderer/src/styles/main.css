@@ -511,6 +511,66 @@ body {
   padding-top: 7px;
 }
 
+/* ---------------- 表格网格选择 ---------------- */
+
+.table-pop .table-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.table-pop .table-readout {
+  font-size: 15px;
+  color: var(--text-2);
+  line-height: 1;
+  letter-spacing: 0.5px;
+}
+.table-pop .table-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+}
+.table-pop .table-cell {
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-panel);
+  cursor: pointer;
+  transition: background-color 0.08s ease, border-color 0.08s ease;
+}
+.table-pop .table-cell.is-active {
+  background: rgba(129, 199, 132, 0.28);
+  border-color: #81c784;
+}
+.table-pop .table-custom {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.table-pop .table-custom-toggle {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.table-pop .table-custom-toggle:hover {
+  text-decoration: underline;
+}
+.table-pop .table-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.table-pop .table-custom-row .el-input-number {
+  width: 56px;
+}
+.table-pop .table-custom-x {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
 /* ---------------- 编辑区 ---------------- */
 
 .editor-wrap {
